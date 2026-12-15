@@ -1,10 +1,21 @@
 use hidapi::{HidApi, HidDevice};
 use std::{error::Error};
 
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy)]
+pub enum StripDirection {
+    LeftToRight,
+    RightToLeft,
+}
+
 const VID: u16 = 0x20A0;
 const PID: u16 = 0x41E5;
 
 pub const LED_COUNT: usize = 32;
+pub const LED_LEFT: usize = 8;
+pub const LED_TOP: usize = 16;
+pub const LED_RIGHT: usize = 8;
+pub const STRIP_DIRECTION: StripDirection = StripDirection::LeftToRight;
 // const REPORT_ID: u8 = 0x08;
 const CHANNEL: u8 = 8;
 

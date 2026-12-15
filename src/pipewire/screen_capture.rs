@@ -29,7 +29,6 @@ use pipewire::{
 use std::{
     error::Error,
     io::Cursor,
-    os::fd::OwnedFd,
     sync::mpsc::Sender,
 };
 
@@ -88,7 +87,10 @@ struct CaptureData {
     sender: Sender<Frame>,
 }
 
-async fn create_session() -> Result<(u32, OwnedFd), Box<dyn Error>> {
+pub async fn start(
+    sender: Sender<Frame>,
+) -> Result<(), Box<dyn Error>> {
+
     let portal = Screencast::new().await?;
     let session = portal.create_session(Default::default()).await?;
 
@@ -121,14 +123,6 @@ async fn create_session() -> Result<(u32, OwnedFd), Box<dyn Error>> {
     let remote_fd = portal
         .open_pipe_wire_remote(&session, Default::default())
         .await?;
-
-    Ok((node_id, remote_fd))
-}
-
-pub async fn start(
-    sender: Sender<Frame>,
-) -> Result<(), Box<dyn Error>> {
-    let (node_id, remote_fd) = create_session().await?;
 
     pipewire::init();
 
