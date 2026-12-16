@@ -1,4 +1,4 @@
-use crate::pipewire::screen_capture::Frame;
+use crate::capture::frame::Frame;
 use crate::blinkstick::controller::{
     StripDirection,
     LED_COUNT,

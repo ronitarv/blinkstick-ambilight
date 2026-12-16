@@ -1,12 +1,11 @@
-mod pipewire;
+mod capture;
 mod color;
 mod blinkstick;
 
-use pipewire::screen_capture::Frame;
+use capture::frame::Frame;
 use std::sync::mpsc;
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let controller = blinkstick::controller::Controller::new()?;
     let (frame_tx, frame_rx) = mpsc::channel::<Frame>();
 
@@ -28,7 +27,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
-    pipewire::screen_capture::start(frame_tx).await?;
+    #[cfg(target_os = "linux")] {
+        let runtime = tokio::runtime::Runtime::new()?;
+        runtime.block_on(capture::linux::start(frame_tx))?;
+    }
+
+    #[cfg(target_os = "windows")] {
+        capture::windows::start(frame_tx)?;
+    }
 
     Ok(())
 }
