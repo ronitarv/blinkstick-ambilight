@@ -69,6 +69,15 @@ pub async fn start(
     let token_file = token_path()?;
     let restore_token = std::fs::read_to_string(&token_file).ok();
 
+    match &restore_token {
+        Some(token) if !token.trim().is_empty() => {
+            println!("Saved screen capture token found");
+        }
+        _ => {
+            println!("No saved screen capture token found");
+        }
+    }
+
     let portal = Screencast::new().await?;
     let session = portal.create_session(Default::default()).await?;
 

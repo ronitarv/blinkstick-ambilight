@@ -46,9 +46,9 @@ impl Controller {
             report.push(color[0]);
             report.push(color[2]);
         }
-
+        
         self.device.send_feature_report(&report)?;
-
+        
         Ok(())
     }
 }
