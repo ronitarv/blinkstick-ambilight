@@ -29,6 +29,7 @@ use pipewire::{
 use std::{
     error::Error,
     io::Cursor,
+    path::PathBuf,
     sync::mpsc::Sender,
 };
 
@@ -43,9 +44,30 @@ struct CaptureData {
     sender: Sender<Frame>,
 }
 
+fn token_path() -> Result<PathBuf, Box<dyn Error>> {
+    let config_dir = match std::env::var_os("XDG_CONFIG_HOME") {
+        Some(path) => PathBuf::from(path),
+        None => {
+            let home = std::env::var_os("HOME")
+                .ok_or("HOME env var not found")?;
+
+            PathBuf::from(home).join(".config")
+        }
+    };
+
+    let app_dir = config_dir.join("blinkstick-ambilight");
+
+    std::fs::create_dir_all(&app_dir)?;
+
+    Ok(app_dir.join("screencast_token"))
+}
+
 pub async fn start(
     sender: Sender<Frame>,
 ) -> Result<(), Box<dyn Error>> {
+
+    let token_file = token_path()?;
+    let restore_token = std::fs::read_to_string(&token_file).ok();
 
     let portal = Screencast::new().await?;
     let session = portal.create_session(Default::default()).await?;
@@ -57,9 +79,11 @@ pub async fn start(
                 .set_cursor_mode(CursorMode::HIDDEN)
                 .set_sources(SourceType::MONITOR)
                 .set_multiple(false)
-                .set_persist_mode(PersistMode::DoNot),
+                .set_persist_mode(PersistMode::ExplicitlyRevoked)
+                .set_restore_token(restore_token.as_deref()),
         )
-        .await?;
+        .await?
+        .response()?;
 
     let response =  portal
         .start(
@@ -69,6 +93,13 @@ pub async fn start(
         )
         .await?
         .response()?;
+
+    if let Some(token) = response.restore_token() {
+        std::fs::write(&token_file, token)?;
+        println!("Screen capture auth saved")
+    } else {
+        println!("Portal did not provide restore token")
+    }
 
     let node_id = response
         .streams()
