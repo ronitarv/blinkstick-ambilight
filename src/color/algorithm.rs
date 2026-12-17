@@ -8,6 +8,10 @@ use crate::blinkstick::controller::{
     STRIP_DIRECTION,
 };
 
+const RED_GAIN: f64 = 1.0;
+const GREEN_GAIN: f64 = 0.75;
+const BLUE_GAIN: f64 = 0.5;
+
 fn average_segment(
     frame: &Frame, x_start: usize, 
     x_end: usize, y_start: usize, y_end: usize) 
@@ -25,18 +29,44 @@ fn average_segment(
             
             let pixel = frame.get_pixel(x, y);
 
-            red += (pixel[0] as u64).pow(4);
-            green += (pixel[1] as u64).pow(4);
-            blue += (pixel[2] as u64).pow(4);
+            red += pixel[0] as u64;
+            green += pixel[1] as u64;
+            blue += pixel[2] as u64;
 
             count += 1;
         }
     }
 
+    let r = (red / count) as f64 * RED_GAIN;
+    let g = (green / count) as f64 * GREEN_GAIN;
+    let b = (blue / count) as f64 * BLUE_GAIN;
+
+    let max_channel = r.max(g).max(b);
+    let min_channel = r.min(g).min(b);
+
+    let saturation = if max_channel > 0.0 {
+        (max_channel - min_channel) / max_channel
+    } else {
+        0.0
+    };
+
+    let brightness = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+
+    let normalized = (brightness / 255.0).clamp(0.0, 1.0);
+    let gray_factor = (1.0 - saturation / 0.5).clamp(0.0, 1.0);
+    
+    let gray_darkening = (normalized / 0.5).powf(4.0);
+    
+    let factor = if normalized < 0.5 {
+        1.0 - gray_factor * (1.0 - gray_darkening)
+    } else {
+        (normalized / 0.5).powf(4.0)
+    };
+
     [
-        ((red / count) as f64).powf(0.25) as u8,
-        ((green / count) as f64).powf(0.25) as u8,
-        ((blue / count) as f64).powf(0.25) as u8,
+        (r * factor).round().clamp(0.0, 255.0) as u8,
+        (g * factor).round().clamp(0.0, 255.0) as u8,
+        (b * factor).round().clamp(0.0, 255.0) as u8,
     ]
 }
 
