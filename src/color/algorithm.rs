@@ -8,38 +8,57 @@ use crate::blinkstick::controller::{
     STRIP_DIRECTION,
 };
 
+enum Edge {
+    Left,
+    Top,
+    Right,
+}
+
 const RED_GAIN: f64 = 1.0;
 const GREEN_GAIN: f64 = 0.75;
 const BLUE_GAIN: f64 = 0.5;
 
 fn average_segment(
-    frame: &Frame, x_start: usize, 
+    frame: &Frame, edge: Edge, sample_depth: usize, x_start: usize, 
     x_end: usize, y_start: usize, y_end: usize) 
     -> [u8; 3] {
 
     const SAMPLE_STEP: usize = 2;
 
-    let mut red: u64 = 0;
-    let mut green: u64 = 0;
-    let mut blue: u64 = 0;
-    let mut count: u64 = 0;
+    let mut red: f64 = 0.0;
+    let mut green: f64 = 0.0;
+    let mut blue: f64 = 0.0;
+    let mut total_weight: f64 = 0.0;
     
     for y in (y_start..y_end).step_by(SAMPLE_STEP) {
         for x in (x_start..x_end).step_by(SAMPLE_STEP) {
             
             let pixel = frame.get_pixel(x, y);
 
-            red += pixel[0] as u64;
-            green += pixel[1] as u64;
-            blue += pixel[2] as u64;
+            let distance = match edge {
+                Edge::Left => x - x_start,
+                Edge::Top => y - y_start,
+                Edge::Right => x_end - 1 - x
+            };
 
-            count += 1;
+            let norm_distance = (distance as f64 / sample_depth as f64).clamp(0.0, 1.0);
+            let weight = (1.0 - norm_distance).powf(1.5);
+
+            red += pixel[0] as f64 * weight;
+            green += pixel[1] as f64 * weight;
+            blue += pixel[2] as f64 * weight;
+            
+            total_weight += weight;
         }
     }
 
-    let r = (red / count) as f64 * RED_GAIN;
-    let g = (green / count) as f64 * GREEN_GAIN;
-    let b = (blue / count) as f64 * BLUE_GAIN;
+    if total_weight == 0.0 {
+        return [0, 0, 0]
+    }
+
+    let r = red / total_weight;
+    let g = green / total_weight;
+    let b = blue / total_weight;
 
     let max_channel = r.max(g).max(b);
     let min_channel = r.min(g).min(b);
@@ -50,23 +69,51 @@ fn average_segment(
         0.0
     };
 
+    let saturation_boost = 1.3;
+
+    let r = (max_channel + (r - max_channel) * saturation_boost)
+        .clamp(0.0, 255.0);
+    let g = (max_channel + (g - max_channel) * saturation_boost)
+        .clamp(0.0, 255.0);
+    let b = (max_channel + (b - max_channel) * saturation_boost)
+        .clamp(0.0, 255.0);
+
     let brightness = 0.2126 * r + 0.7152 * g + 0.0722 * b;
 
     let normalized = (brightness / 255.0).clamp(0.0, 1.0);
-    let gray_factor = (1.0 - saturation / 0.5).clamp(0.0, 1.0);
+
+    let gray_factor = (1.0 - saturation / 0.5)
+        .clamp(0.0, 1.0).powf(0.5);
     
-    let gray_darkening = (normalized / 0.5).powf(4.0);
+    let gray_darkening = (normalized / 0.5).powf(1.5);
     
-    let factor = if normalized < 0.5 {
+    let factor = if normalized < 0.5 && saturation < 0.5 {
         1.0 - gray_factor * (1.0 - gray_darkening)
     } else {
-        (normalized / 0.5).powf(4.0)
+        1.0
     };
 
+    
+
+
+    let final_r = r * factor * RED_GAIN;
+    let mut final_g = g * factor * GREEN_GAIN;
+    let final_b = b * factor * BLUE_GAIN;
+
+    // if final_r > final_g && final_g > final_b
+    //     && final_g / final_r > 0.35
+    //     && final_g / final_r > 0.85
+    //     && final_b / final_r > 0.35 {
+        
+    //     let orange_strength = 
+    //         ((final_g / final_r - 0.35) / 0.50).clamp(0.0, 1.0);
+    //     final_g *= 1.0 - 0.20 * orange_strength;
+    // }
+
     [
-        (r * factor).round().clamp(0.0, 255.0) as u8,
-        (g * factor).round().clamp(0.0, 255.0) as u8,
-        (b * factor).round().clamp(0.0, 255.0) as u8,
+        final_r.round().clamp(0.0, 255.0) as u8,
+        final_g.round().clamp(0.0, 255.0) as u8,
+        final_b.round().clamp(0.0, 255.0) as u8,
     ]
 }
 
@@ -82,7 +129,8 @@ pub fn process_frame(frame: &Frame) -> [[u8; 3]; LED_COUNT] {
         let x_start = 0;
 
         colors[led] = average_segment(
-            frame, x_start, sample_width, y_start, y_end);
+            frame, Edge::Left, sample_width,
+            x_start, sample_width, y_start, y_end);
     }
 
     // Top leds
@@ -93,7 +141,8 @@ pub fn process_frame(frame: &Frame) -> [[u8; 3]; LED_COUNT] {
         let y_start = 0;
 
         colors[LED_LEFT + led] = average_segment(
-            frame, x_start, x_end, y_start, sample_height);
+            frame, Edge::Top, sample_height, 
+            x_start, x_end, y_start, sample_height);
     }
 
     // Right leds
@@ -103,7 +152,8 @@ pub fn process_frame(frame: &Frame) -> [[u8; 3]; LED_COUNT] {
         let x_start = frame.width - sample_width;
 
         colors[LED_LEFT + LED_TOP + led] = average_segment(
-            frame, x_start, frame.width, y_start, y_end);
+            frame, Edge::Right, sample_width, 
+            x_start, frame.width, y_start, y_end);
     }
 
     match STRIP_DIRECTION {
